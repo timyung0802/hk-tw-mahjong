@@ -1,0 +1,127 @@
+name: Build Android APK & iOS App (Capacitor)
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: '全球聯機伺服器網址 (例如 https://hk-tw-mahjong-server.onrender.com，可留空)'
+        required: false
+        default: ''
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-android-apk:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17 (required for Android Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Inject online server URL (if provided)
+        if: ${{ github.event.inputs.server_url != '' }}
+        run: |
+          node -e "const fs=require('fs'); const url=process.env.SURL.trim(); const f='js/config.js'; fs.writeFileSync(f, fs.readFileSync(f,'utf8').replace(/DEFAULT_ONLINE_SERVER_URL:\s*'[^']*'/, \"DEFAULT_ONLINE_SERVER_URL: '\"+url+\"'\"));"
+        env:
+          SURL: ${{ github.event.inputs.server_url }}
+
+      - name: Install dependencies & prepare www bundle
+        run: |
+          npm install
+          npm run prepare:www
+
+      - name: Add & Sync Capacitor Android Project
+        run: |
+          if [ ! -d "android" ]; then npx cap add android; fi
+          npx cap sync android
+
+      - name: Compile Android APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hk-tw-mahjong-android-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  build-ios-app:
+    name: Build iOS App (IPA on macOS Xcode)
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Inject online server URL (if provided)
+        if: ${{ github.event.inputs.server_url != '' }}
+        run: |
+          node -e "const fs=require('fs'); const url=process.env.SURL.trim(); const f='js/config.js'; fs.writeFileSync(f, fs.readFileSync(f,'utf8').replace(/DEFAULT_ONLINE_SERVER_URL:\s*'[^']*'/, \"DEFAULT_ONLINE_SERVER_URL: '\"+url+\"'\"));"
+        env:
+          SURL: ${{ github.event.inputs.server_url }}
+
+      - name: Install dependencies & prepare www bundle
+        run: |
+          npm install
+          npm run prepare:www
+
+      - name: Add & Sync Capacitor iOS Project
+        run: |
+          if [ ! -d "ios" ]; then npx cap add ios; fi
+          npx cap sync ios
+          if [ -f "ios/App/Podfile" ]; then
+            cd ios/App && pod install
+          fi
+
+      - name: Build Unsigned iOS IPA (installable via AltStore / Sideloadly / Xcode)
+        run: |
+          cd ios/App
+          if [ -d "App.xcworkspace" ]; then
+            xcodebuild \
+              -workspace App.xcworkspace \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              build
+          else
+            xcodebuild \
+              -project App.xcodeproj \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              build
+          fi
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -r ../../hk-tw-mahjong-ios-unsigned.ipa Payload
+
+      - name: Upload iOS IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hk-tw-mahjong-ios-ipa
+          path: hk-tw-mahjong-ios-unsigned.ipa

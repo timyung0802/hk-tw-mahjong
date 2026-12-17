@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8">
+  <title>港式台牌計番引擎自動化測試</title>
+  <style>
+    body { font-family: monospace; background: #0c2618; color: #eef7f0; padding: 20px; }
+    .pass { color: #4ade80; }
+    .fail { color: #fb7185; font-weight: bold; }
+    h1 { color: #f5cc66; }
+    pre { background: rgba(0,0,0,0.35); padding: 12px; border-radius: 10px; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <h1>🀄 雀神港式台牌 — 計番及拉踢單元測試</h1>
+  <div id="summary"></div>
+  <pre id="log"></pre>
+
+  <script src="../js/tiles.js"></script>
+  <script src="../js/rules.js"></script>
+  <script src="../js/evaluator.js"></script>
+  <script src="../js/sound.js"></script>
+  <script src="../js/ai.js"></script>
+  <script src="../js/game.js"></script>
+
+  <script>
+    (function () {
+      const T = HKMJ.Tiles;
+      const E = HKMJ.Evaluator;
+      const R = HKMJ.Rules;
+      const rules = Object.assign({}, R.DEFAULT_RULES);
+      const lines = [];
+      let passed = 0;
+      let failed = 0;
+
+      function assert(name, cond, detail) {
+        if (cond) {
+          passed++;
+          lines.push(`PASS | ${name}${detail ? ' (' + detail + ')' : ''}`);
+        } else {
+          failed++;
+          lines.push(`FAIL | ${name}${detail ? ' -> ' + detail : ''}`);
+        }
+      }
+
+      // 1. Deck integrity
+      const deck = T.createFullDeck();
+      assert('Full deck has 144 tiles', deck.length === 144, `got ${deck.length}`);
+      const flowerCount = deck.filter(t => T.isFlower(t.code)).length;
+      assert('Deck has 8 flowers', flowerCount === 8, `got ${flowerCount}`);
+
+      // 2. 無字花大平胡 + 不求人 + 清龍 + 將眼
+      // 123m 456m 789m 234p 678s + 55p (17 tiles, no honors, no flowers)
+      const hPing = ['m1','m2','m3','m4','m5','m6','m7','m8','m9','p2','p3','p4','s6','s7','s8','p5','p5'];
+      const evPing = E.evaluateWin(hPing, [], {
+        winTile: 's8', isSelfDraw: true, flowers: [], seatWind: 0, roundWind: 0
+      }, rules);
+      assert('無字花大平胡 detected', evPing && evPing.items.some(i => i.name === '無字花大平胡'),
+        evPing ? evPing.items.map(i => `${i.name}:${i.fan}`).join(', ') : 'null');
+      assert('暗清龍 detected', evPing && evPing.items.some(i => i.name.includes('清龍')),
+        evPing ? `total=${evPing.totalFan}` : 'null');
+      assert('將眼 detected for 5p pair', evPing && evPing.items.some(i => i.name === '將眼'));
+      assert('不求人 detected', evPing && evPing.items.some(i => i.name.includes('不求人')));
+
+      // 3. 嚦咕嚦咕 (7 distinct pairs + 1 triplet = 17 tiles)
+      const hLiku = ['m1','m1','m3','m3','m5','m5','p2','p2','p8','p8','s4','s4','z1','z1','z5','z5','z5'];
+      assert('嚦咕嚦咕 recognized', E.isLikuLiku(hLiku, []));
+      const evLiku = E.evaluateWin(hLiku, [], {
+        winTile: 'z5', isSelfDraw: false, flowers: ['f1'], seatWind: 0, roundWind: 0
+      }, rules);
+      assert('嚦咕嚦咕 scored 40 fan + 正花 + 五門齊',
+        evLiku && evLiku.items.some(i => i.name === '嚦咕嚦咕' && i.fan === 40) &&
+        evLiku.items.some(i => i.name === '正花' && i.fan === 2) &&
+        evLiku.items.some(i => i.name === '五門齊' && i.fan === 10),
+        evLiku ? evLiku.items.map(i => `${i.name}:${i.fan}`).join(', ') : 'null');
+
+      // 4. 十六不搭 (7 honors + 147m + 258p + 369s + pair z5)
+      const h16 = ['z1','z2','z3','z4','z5','z5','z6','z7','m1','m4','m7','p2','p5','p8','s3','s6','s9'];
+      assert('十六不搭 recognized', E.isSixteenOdds(h16, []));
+      const ev16 = E.evaluateWin(h16, [], {
+        winTile: 'z5', isSelfDraw: true, flowers: [], seatWind: 0, roundWind: 0
+      }, rules);
+      assert('十六不搭 scored 40 fan', ev16 && ev16.items.some(i => i.name === '十六不搭' && i.fan === 40),
+        ev16 ? `total=${ev16.totalFan}` : 'null');
+
+      // 5. 大三元 + 對對糊 + 坎坎胡 (5 concealed triplets + self draw)
+      const hBig3 = ['z5','z5','z5','z6','z6','z6','z7','z7','z7','m1','m1','m1','p9','p9','p9','s2','s2'];
+      const evBig3 = E.evaluateWin(hBig3, [], {
+        winTile: 'p9', isSelfDraw: true, flowers: [], seatWind: 0, roundWind: 0
+      }, rules);
+      assert('大三元 + 坎坎胡 detected',
+        evBig3 && evBig3.items.some(i => i.name === '大三元') && evBig3.items.some(i => i.name === '坎坎胡'),
+        evBig3 ? `total=${evBig3.totalFan} [${evBig3.items.map(i => i.name).join('+')}]` : 'null');
+
+      // 6. 三相逢 + 一般高 + 獨獨 (嵌張 24m waiting only 3m)
+      const h3SF = ['m2','m3','m4','p2','p3','p4','s2','s3','s4','m2','m3','m4','p6','p7','p8','s9','s9'];
+      const ev3SF = E.evaluateWin(h3SF, [], {
+        winTile: 'm3', isSelfDraw: false, flowers: [], seatWind: 1, roundWind: 0, isDing: true, isIppatsu: true
+      }, rules);
+      assert('暗三相逢 + 一般高 + 叮牌 + 一發 detected',
+        ev3SF &&
+        ev3SF.items.some(i => i.name.includes('三相逢')) &&
+        ev3SF.items.some(i => i.name === '一般高') &&
+        ev3SF.items.some(i => i.name === '叮牌') &&
+        ev3SF.items.some(i => i.name.includes('一發')),
+        ev3SF ? `total=${ev3SF.totalFan} [${ev3SF.items.map(i => i.name).join('+')}]` : 'null');
+
+      // 7. Waiting tiles (Tenpai) test: 123m 456m 789m 234p 67s + 55p -> waits 5s, 8s
+      const tenpai16 = ['m1','m2','m3','m4','m5','m6','m7','m8','m9','p2','p3','p4','s6','s7','p5','p5'];
+      const waits = E.getWaitingTiles(tenpai16, [], rules);
+      assert('Tenpai waiting tiles exact [s5, s8]',
+        waits.length === 2 && waits.includes('s5') && waits.includes('s8'),
+        `waits=${waits.join(',')}`);
+
+      // 8. 獨獨 (真獨): 123m 456m 789m 234p 68s + 55p -> waits ONLY 7s
+      const dudu17 = ['m1','m2','m3','m4','m5','m6','m7','m8','m9','p2','p3','p4','s6','s7','s8','p5','p5'];
+      // Note: s6,s7,s8 with winTile=s7 has waitCount=1 (only s7 completes s6,s8!)
+      const evDudu = E.evaluateWin(dudu17, [], {
+        winTile: 's7', isSelfDraw: false, flowers: ['f1','f2','f3','f4'], seatWind: 0, roundWind: 0
+      }, rules);
+      assert('獨獨（真獨）+ 一台花 detected',
+        evDudu &&
+        evDudu.items.some(i => i.name.includes('獨獨')) &&
+        evDudu.items.some(i => i.name.includes('一台花')),
+        evDudu ? evDudu.items.map(i => `${i.name}:${i.fan}`).join(', ') : 'null');
+
+      // 9. 拉莊 & 踢半 Ledger math
+      const ledger = new R.LaTiLedger();
+      // Round 1: Seat 0 wins 20 fan from Seat 1 -> 拉1 (20 fan, 0 immediate pts)
+      const r1 = ledger.recordWin(0, [{ seat: 1, fans: 20 }], rules);
+      assert('拉1 recorded with 20 fans, no immediate points',
+        ledger.getDebt(0, 1).fans === 20 && ledger.getDebt(0, 1).count === 1 && r1.pointDeltas[0] === 0);
+
+      // Round 2: Seat 0 wins 10 fan from Seat 1 again -> 拉2: ceil(20*1.5) + 10 = 40 fan
+      ledger.recordWin(0, [{ seat: 1, fans: 10 }], rules);
+      assert('拉2 snowballed to 40 fans (20×1.5 + 10)',
+        ledger.getDebt(0, 1).fans === 40 && ledger.getDebt(0, 1).count === 2);
+
+      // Round 3: Seat 1 fights back and wins 15 fan from Seat 0 -> 踢半!
+      // Seat 1 pays ceil(40/2) = 20 fans (= 40 points at 2pt/fan) to Seat 0 to clear old debt,
+      // and Seat 1 starts 拉1 (15 fan) on Seat 0!
+      const r3 = ledger.recordWin(1, [{ seat: 0, fans: 15 }], rules);
+      assert('踢半 settles half old debt (20 fans = 40 pts) and flips pull',
+        ledger.getDebt(0, 1) === null &&
+        ledger.getDebt(1, 0).fans === 15 &&
+        r3.pointDeltas[0] === 40 && r3.pointDeltas[1] === -40,
+        `deltas=${JSON.stringify(r3.pointDeltas)}`);
+
+      // Cash out test
+      const co = ledger.cashOut(1, 0, rules);
+      assert('收數 cashes out 15 fans = 30 pts and clears debt',
+        co && co.points === 30 && ledger.getDebt(1, 0) === null);
+
+      document.getElementById('summary').innerHTML =
+        `<h2 class="${failed === 0 ? 'pass' : 'fail'}">結果：${passed} 通過 / ${failed} 失敗</h2>`;
+      document.getElementById('log').textContent = lines.join('\n');
+      window.__TEST_RESULT__ = { passed, failed, lines };
+    })();
+  </script>
+</body>
+</html>

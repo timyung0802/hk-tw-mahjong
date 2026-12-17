@@ -1,0 +1,26 @@
+{
+  "name": "hk-tw-mahjong",
+  "version": "1.0.0",
+  "description": "雀神港式台牌 — 十六張港式台灣麻雀（含真人在線聯機 + Android APK / iOS App 打包）",
+  "main": "server/server.js",
+  "scripts": {
+    "server": "node server/server.js",
+    "prepare:www": "node scripts/prepare-www.mjs",
+    "cap:init": "npm run prepare:www && npx cap add android && npx cap add ios",
+    "cap:sync": "npm run prepare:www && npx cap sync",
+    "cap:android": "npm run prepare:www && npx cap sync android && npx cap open android",
+    "cap:ios": "npm run prepare:www && npx cap sync ios && npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.1.2",
+    "@capacitor/haptics": "^6.0.1",
+    "@capacitor/splash-screen": "^6.0.2",
+    "@capacitor/status-bar": "^6.0.1",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/ios": "^6.1.2"
+  }
+}

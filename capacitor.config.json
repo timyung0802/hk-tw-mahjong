@@ -1,0 +1,31 @@
+{
+  "appId": "hk.mahjong.tw16",
+  "appName": "雀神港式台牌",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "plugins": {
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#0b3b24",
+      "overlaysWebView": false
+    },
+    "SplashScreen": {
+      "launchShowDuration": 1200,
+      "backgroundColor": "#0b3b24",
+      "showSpinner": false
+    }
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#0b3b24"
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "backgroundColor": "#0b3b24",
+    "preferredContentMode": "mobile"
+  }
+}

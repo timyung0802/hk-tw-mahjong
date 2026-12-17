@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#0b3b24">
+  <title>雀神港式台牌 — 十六張港式台灣麻雀</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+    <!-- Title / Lobby Overlay -->
+    <div id="lobby-screen" class="screen active">
+      <div class="lobby-bg-pattern"></div>
+      <div class="lobby-card">
+        <div class="lobby-badge">香港地道十六張</div>
+        <h1 class="lobby-title">
+          <span class="title-gold">雀神</span>港式台牌
+        </h1>
+        <p class="lobby-subtitle">
+          地道加法計番 · 拉莊踢半 · 叮牌即食 · 嚦咕嚦咕 · 十六不搭
+        </p>
+
+        <div class="lobby-preview-tiles" id="lobby-preview-tiles"></div>
+
+        <div class="lobby-quick-rules">
+          <div class="quick-rule-chip">
+            <span class="chip-label">底數</span>
+            <span class="chip-val" id="lobby-base-label">5番底</span>
+          </div>
+          <div class="quick-rule-chip">
+            <span class="chip-label">拉莊踢半</span>
+            <span class="chip-val" id="lobby-la-label">開啟 (1.5倍)</span>
+          </div>
+          <div class="quick-rule-chip">
+            <span class="chip-label">叮牌</span>
+            <span class="chip-val" id="lobby-ding-label">開啟 (+5番)</span>
+          </div>
+        </div>
+
+        <div class="lobby-actions">
+          <button id="btn-start-game" class="btn btn-primary btn-lg">
+            <span>🀄 單機立即開檯</span>
+          </button>
+          <button id="btn-online-lobby" class="btn btn-online btn-lg">
+            <span>🌐 真人在線聯機對戰</span>
+          </button>
+          <div class="lobby-secondary-row">
+            <button id="btn-lobby-rules" class="btn btn-glass">📖 玩法及計番表</button>
+            <button id="btn-lobby-settings" class="btn btn-glass">⚙️ 屋規設定</button>
+          </div>
+        </div>
+
+        <div class="lobby-tip">
+          💡 手機支援直度及橫度遊玩｜單擊選牌查看叫糊，雙擊或上滑即刻打牌
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Game Table -->
+    <div id="game-screen" class="screen">
+      <!-- Top HUD Bar -->
+      <header class="top-bar">
+        <div class="top-bar-left">
+          <button id="btn-home" class="icon-btn" title="返回大廳">🏠</button>
+          <div class="round-pill" id="round-pill">
+            <span id="round-wind-text">東風東局</span>
+            <span class="pill-sep">·</span>
+            <span id="wall-remain-text">餘 64 隻</span>
+          </div>
+        </div>
+        <div class="top-bar-right">
+          <button id="btn-chat" class="icon-btn hidden" title="房間聊天">💬</button>
+          <button id="btn-ledger" class="hud-pill-btn" title="拉莊帳簿">
+            <span>📒 拉踢</span>
+            <span class="badge-dot hidden" id="ledger-dot"></span>
+          </button>
+          <button id="btn-rules" class="icon-btn" title="玩法及番數表">📖</button>
+          <button id="btn-sound" class="icon-btn" title="音效/廣東話配音">🔊</button>
+          <button id="btn-settings" class="icon-btn" title="屋規設定">⚙️</button>
+        </div>
+      </header>
+
+      <!-- Table Felt Area -->
+      <main class="table-stage" id="table-stage">
+        <!-- Top Player (Across, seat 2) -->
+        <section class="seat seat-top" data-seat="2">
+          <div class="player-plate" id="plate-2">
+            <div class="avatar">👴</div>
+            <div class="player-meta">
+              <div class="player-name-row">
+                <span class="wind-tag" id="wind-2">西</span>
+                <span class="player-name" id="name-2">發哥</span>
+                <span class="dealer-tag hidden" id="dealer-2">莊</span>
+                <span class="ding-tag hidden" id="ding-2">叮</span>
+              </div>
+              <div class="player-score-row">
+                <span class="score-val" id="score-2">1000</span>
+                <span class="la-tag hidden" id="la-2"></span>
+              </div>
+            </div>
+          </div>
+          <div class="seat-rack-top">
+            <div class="flowers-strip" id="flowers-2"></div>
+            <div class="melds-strip" id="melds-2"></div>
+            <div class="ai-hand ai-hand-top" id="hand-2"></div>
+          </div>
+        </section>
+
+        <!-- Middle Row: Left Seat + Center River + Right Seat -->
+        <div class="table-middle">
+          <!-- Left Player (Upstream / 上家, seat 3) -->
+          <section class="seat seat-left" data-seat="3">
+            <div class="player-plate compact" id="plate-3">
+              <div class="avatar">👩</div>
+              <div class="player-meta">
+                <div class="player-name-row">
+                  <span class="wind-tag" id="wind-3">北</span>
+                  <span class="player-name" id="name-3">十三姨</span>
+                  <span class="dealer-tag hidden" id="dealer-3">莊</span>
+                  <span class="ding-tag hidden" id="ding-3">叮</span>
+                </div>
+                <div class="player-score-row">
+                  <span class="score-val" id="score-3">1000</span>
+                  <span class="la-tag hidden" id="la-3"></span>
+                </div>
+              </div>
+            </div>
+            <div class="seat-side-cards">
+              <div class="flowers-strip compact" id="flowers-3"></div>
+              <div class="melds-strip vertical" id="melds-3"></div>
+              <div class="ai-hand ai-hand-side" id="hand-3"></div>
+            </div>
+          </section>
+
+          <!-- Center Discard Pool & Compass -->
+          <section class="center-arena">
+            <!-- Discard pools around the center compass -->
+            <div class="river river-top" id="river-2"></div>
+            <div class="river-mid-row">
+              <div class="river river-left" id="river-3"></div>
+              <div class="compass-box" id="compass-box">
+                <div class="compass-wind cw-top" id="cw-2">西</div>
+                <div class="compass-wind cw-left" id="cw-3">北</div>
+                <div class="compass-center">
+                  <div class="compass-round" id="compass-round">東圈</div>
+                  <div class="compass-remain" id="compass-remain">64</div>
+                  <div class="compass-streak hidden" id="compass-streak">連1</div>
+                </div>
+                <div class="compass-wind cw-right" id="cw-1">南</div>
+                <div class="compass-wind cw-bottom" id="cw-0">東</div>
+              </div>
+              <div class="river river-right" id="river-1"></div>
+            </div>
+            <div class="river river-bottom" id="river-0"></div>
+
+            <!-- Last Discarded Tile Magnifier Toast -->
+            <div id="last-discard-banner" class="last-discard-banner hidden"></div>
+          </section>
+
+          <!-- Right Player (Downstream / 下家, seat 1) -->
+          <section class="seat seat-right" data-seat="1">
+            <div class="player-plate compact" id="plate-1">
+              <div class="avatar">😎</div>
+              <div class="player-meta">
+                <div class="player-name-row">
+                  <span class="wind-tag" id="wind-1">南</span>
+                  <span class="player-name" id="name-1">旺角阿強</span>
+                  <span class="dealer-tag hidden" id="dealer-1">莊</span>
+                  <span class="ding-tag hidden" id="ding-1">叮</span>
+                </div>
+                <div class="player-score-row">
+                  <span class="score-val" id="score-1">1000</span>
+                  <span class="la-tag hidden" id="la-1"></span>
+                </div>
+              </div>
+            </div>
+            <div class="seat-side-cards">
+              <div class="flowers-strip compact" id="flowers-1"></div>
+              <div class="melds-strip vertical" id="melds-1"></div>
+              <div class="ai-hand ai-hand-side" id="hand-1"></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Bottom Player (Human, seat 0) -->
+        <section class="seat seat-bottom" data-seat="0">
+          <!-- Floating Action Prompt Bar (上/碰/槓/叮/食糊/過) -->
+          <div class="action-bar hidden" id="action-bar"></div>
+
+          <!-- Tenpai / Waiting Tiles Helper Bar -->
+          <div class="tenpai-bar hidden" id="tenpai-bar">
+            <span class="tenpai-label">🎯 叫糊</span>
+            <div class="tenpai-tiles" id="tenpai-tiles"></div>
+          </div>
+
+          <!-- Human Info + Melds + Flowers Strip -->
+          <div class="human-meta-bar">
+            <div class="player-plate human-plate" id="plate-0">
+              <div class="avatar">🀄</div>
+              <div class="player-meta">
+                <div class="player-name-row">
+                  <span class="wind-tag" id="wind-0">東</span>
+                  <span class="player-name" id="name-0">你（雀神）</span>
+                  <span class="dealer-tag hidden" id="dealer-0">莊</span>
+                  <span class="ding-tag hidden" id="ding-0">叮</span>
+                </div>
+                <div class="player-score-row">
+                  <span class="score-val" id="score-0">1000</span>
+                  <span class="la-tag hidden" id="la-0"></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="human-exposed">
+              <div class="flowers-strip" id="flowers-0"></div>
+              <div class="melds-strip" id="melds-0"></div>
+            </div>
+
+            <div class="human-tools">
+              <button id="btn-sort-hand" class="mini-btn" title="理牌">理牌</button>
+              <button id="btn-hint-tenpai" class="mini-btn" title="聽牌提示">提示</button>
+            </div>
+          </div>
+
+          <!-- Human Hand Rack (16-17 large touchable tiles) -->
+          <div class="human-hand-wrap">
+            <div class="human-hand" id="hand-0"></div>
+          </div>
+        </section>
+
+        <!-- Dramatic Callout Overlay (碰! 上! 槓! 叮! 食糊! 自摸! 踢半!) -->
+        <div id="callout-layer" class="callout-layer"></div>
+
+        <!-- Chat Speech Bubbles Overlay -->
+        <div id="chat-bubble-layer" class="callout-layer"></div>
+
+        <!-- Status Toast -->
+        <div id="status-toast" class="status-toast hidden"></div>
+      </main>
+    </div>
+
+    <!-- Online Multiplayer Lobby & Room Waiting Modal -->
+    <div id="online-modal" class="modal-backdrop hidden">
+      <div class="modal-card modal-md">
+        <div class="modal-header">
+          <h3>🌐 真人在線聯機對戰</h3>
+          <button class="modal-close" id="btn-close-online">✕</button>
+        </div>
+        <div class="modal-body" id="online-modal-body">
+          <!-- Step 1: Create / Join Room -->
+          <div id="online-step-entry">
+            <div class="form-group">
+              <label class="form-label">你的雀聖暱稱</label>
+              <input id="mp-nickname" class="form-input" type="text" maxlength="12" placeholder="輸入暱稱（例如：旺角雀神）">
+            </div>
+            <div class="form-group">
+              <label class="form-label">選擇頭像</label>
+              <div class="avatar-picker" id="mp-avatar-picker"></div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">聯機伺服器網址 <span class="label-hint">(本機 / 區網 / 雲端伺服器)</span></label>
+              <input id="mp-server-url" class="form-input" type="url" placeholder="https://your-mahjong-server.onrender.com">
+            </div>
+
+            <div class="online-divider"><span>開設新房 或 輸入房號加入</span></div>
+
+            <button id="btn-mp-create" class="btn btn-primary btn-lg" style="width:100%;margin-bottom:10px;">
+              🏠 開設私人房間（產生 6 位房號）
+            </button>
+
+            <div class="join-row">
+              <input id="mp-room-code-input" class="form-input code-input" type="text" maxlength="6" placeholder="輸入 6 位房號">
+              <button id="btn-mp-join" class="btn btn-online">🚪 加入房間</button>
+            </div>
+            <div id="mp-error-msg" class="form-error hidden"></div>
+          </div>
+
+          <!-- Step 2: Room Waiting Lobby -->
+          <div id="online-step-room" class="hidden">
+            <div class="room-code-card">
+              <div class="room-code-label">私人房號（分享俾朋友即可入房）</div>
+              <div class="room-code-value" id="mp-room-code-display">------</div>
+              <div class="room-code-actions">
+                <button id="btn-copy-room-code" class="mini-btn">📋 複製房號</button>
+                <button id="btn-copy-room-link" class="mini-btn">🔗 複製邀請連結</button>
+              </div>
+            </div>
+
+            <div class="room-seats-grid" id="mp-room-seats"></div>
+
+            <div class="room-wait-hint" id="mp-room-hint">
+              💡 2 至 4 位真人即可開局，未滿座嘅空位會自動由電腦 AI 補上！
+            </div>
+
+            <div class="room-footer-actions">
+              <button id="btn-mp-start" class="btn btn-primary btn-lg" style="width:100%;">🀄 房主立即開局</button>
+              <button id="btn-mp-leave" class="btn btn-glass" style="width:100%;margin-top:8px;">退出房間</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- In-Game Quick Chat Modal -->
+    <div id="chat-modal" class="modal-backdrop hidden">
+      <div class="modal-card modal-sm">
+        <div class="modal-header">
+          <h3>💬 牌檯廣東話吹水</h3>
+          <button class="modal-close" data-close="chat-modal">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="quick-chat-grid" id="quick-chat-grid"></div>
+          <div class="join-row" style="margin-top:10px;">
+            <input id="chat-custom-input" class="form-input" type="text" maxlength="40" placeholder="打字講兩句...">
+            <button id="btn-chat-send" class="btn btn-primary" style="padding:10px 14px;">發送</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Chi Choice Modal (when multiple chow combinations exist) -->
+    <div id="chi-modal" class="modal-backdrop hidden">
+      <div class="modal-card modal-sm">
+        <div class="modal-header">
+          <h3>選擇上牌組合</h3>
+          <button class="modal-close" data-close="chi-modal">✕</button>
+        </div>
+        <div class="modal-body" id="chi-options-body"></div>
+      </div>
+    </div>
+
+    <!-- Round Settlement Modal -->
+    <div id="settlement-modal" class="modal-backdrop hidden">
+      <div class="modal-card modal-lg">
+        <div class="modal-header settlement-header">
+          <div>
+            <div class="settlement-kicker" id="settle-kicker">自摸食糊</div>
+            <h2 id="settle-title">你（雀神）贏出！</h2>
+          </div>
+          <div class="settlement-total-badge" id="settle-total-badge">28 番</div>
+        </div>
+        <div class="modal-body settlement-body">
+          <div class="settle-hand-section">
+            <div class="settle-flowers" id="settle-flowers"></div>
+            <div class="settle-melds-and-hand" id="settle-hand"></div>
+          </div>
+
+          <div class="settle-fan-grid" id="settle-fan-list"></div>
+
+          <div class="settle-ledger-box" id="settle-ledger-box"></div>
+
+          <div class="settle-scores-row" id="settle-scores-row"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-next-round" class="btn btn-primary btn-lg">繼續下一局 ➔</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 拉莊 / 踢半 Ledger Modal -->
+    <div id="ledger-modal" class="modal-backdrop hidden">
+      <div class="modal-card modal-md">
+        <div class="modal-header">
+          <h3>📒 拉莊 / 踢半 帳簿</h3>
+          <button class="modal-close" data-close="ledger-modal">✕</button>
+        </div>
+        <div class="modal-body" id="ledger-modal-body"></div>
+        <div class="modal-footer">
+          <button class="btn btn-glass" data-close="ledger-modal">關閉</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rules & Fan Table Modal -->
+    <div id="rules-modal" class="modal-backdrop hidden">
+      <div class="modal-card modal-lg">
+        <div class="modal-header">
+          <h3>📖 港式台灣牌玩法及計番表</h3>
+          <button class="modal-close" data-close="rules-modal">✕</button>
+        </div>
+        <div class="rules-tabs">
+          <button class="tab-btn active" data-tab="rules-basics">基本玩法與拉踢</button>
+          <button class="tab-btn" data-tab="rules-fans">完整計番表</button>
+          <button class="tab-btn" data-tab="rules-controls">操作教學</button>
+        </div>
+        <div class="modal-body rules-body" id="rules-modal-body"></div>
+        <div class="modal-footer">
+          <button class="btn btn-primary" data-close="rules-modal">明白，返去打牌</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- House Rules Settings Modal -->
+    <div id="settings-modal" class="modal-backdrop hidden">
+      <div class="modal-card modal-md">
+        <div class="modal-header">
+          <h3>⚙️ 屋規及遊戲設定</h3>
+          <button class="modal-close" data-close="settings-modal">✕</button>
+        </div>
+        <div class="modal-body settings-body" id="settings-modal-body"></div>
+        <div class="modal-footer">
+          <button id="btn-save-settings" class="btn btn-primary">儲存設定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scripts (ordered classic modules for zero-CORS offline file:// & Capacitor/PWA support) -->
+  <script src="js/config.js"></script>
+  <script src="js/tiles.js"></script>
+  <script src="js/rules.js"></script>
+  <script src="js/evaluator.js"></script>
+  <script src="js/sound.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/multiplayer.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
