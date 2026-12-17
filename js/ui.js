@@ -41,6 +41,7 @@
       this.discardBannerTimer = null;
       this.activeRulesTab = 'rules-basics';
       this.selectedAvatar = '🀄';
+      this.mpTransportPref = 'p2p'; // 'p2p' (global free default) | 'server'
 
       S.setConfig(this.game.rules.soundEnabled, this.game.rules.voiceEnabled);
 
@@ -82,6 +83,16 @@
           this.selectedAvatar = btn.getAttribute('data-av');
           picker.querySelectorAll('.avatar-opt').forEach(b => b.classList.remove('selected'));
           btn.classList.add('selected');
+        });
+      });
+
+      document.querySelectorAll('[data-mp-mode]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          this.mpTransportPref = btn.getAttribute('data-mp-mode');
+          document.querySelectorAll('[data-mp-mode]').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          $('mp-server-url-group').classList.toggle('hidden', this.mpTransportPref === 'p2p');
+          $('mp-p2p-note').classList.toggle('hidden', this.mpTransportPref !== 'p2p');
         });
       });
     }
@@ -185,7 +196,7 @@
             avatar: this.selectedAvatar
           };
           const url = $('mp-server-url').value.trim() || this.mp.loadServerUrl();
-          await this.mp.createRoom(url, profile, this.game.rules);
+          await this.mp.createRoom(this.mpTransportPref, url, profile, this.game.rules);
           S.playFlower();
         } catch (e) {
           err.textContent = '❌ ' + (e.message || '未能連線至伺服器');
@@ -208,7 +219,7 @@
           };
           const url = $('mp-server-url').value.trim() || this.mp.loadServerUrl();
           const code = $('mp-room-code-input').value.trim();
-          await this.mp.joinRoom(url, code, profile);
+          await this.mp.joinRoom(this.mpTransportPref, url, code, profile);
           S.playFlower();
         } catch (e) {
           err.textContent = '❌ ' + (e.message || '加入房間失敗');
@@ -237,7 +248,10 @@
 
       $('btn-copy-room-link').addEventListener('click', () => {
         if (!this.mp.roomCode) return;
-        const link = `${this.mp.baseHttpUrl}/?room=${this.mp.roomCode}`;
+        const base = (global.location && /^https?:/.test(global.location.protocol))
+          ? (global.location.origin + global.location.pathname)
+          : 'https://timyung0802.github.io/hk-tw-mahjong/';
+        const link = `${base}?room=${this.mp.roomCode}`;
         this._copyText(link, '已複製邀請連結，發俾朋友一撳即入房！');
       });
 

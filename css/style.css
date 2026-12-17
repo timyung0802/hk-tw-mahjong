@@ -71,9 +71,10 @@ html, body {
 /* ==================== Lobby Screen ==================== */
 #lobby-screen {
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   padding: 16px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .lobby-bg-pattern {
@@ -90,10 +91,11 @@ html, body {
   position: relative;
   width: 100%;
   max-width: 480px;
+  margin: auto 0;
   background: linear-gradient(165deg, rgba(16, 56, 36, 0.94), rgba(8, 28, 19, 0.96));
   border: 1.5px solid rgba(245, 204, 102, 0.45);
   border-radius: 26px;
-  padding: 28px 24px 24px;
+  padding: 24px 20px 20px;
   text-align: center;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 240, 190, 0.25);
 }
@@ -1522,6 +1524,42 @@ html, body {
 
 .btn-online:hover {
   filter: brightness(1.06);
+}
+
+.mode-switch-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.mode-pill {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--text-muted);
+  border-radius: 10px;
+  padding: 8px 6px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.mode-pill.active {
+  background: rgba(52, 211, 153, 0.22);
+  border-color: #34d399;
+  color: #ecfdf5;
+}
+
+.p2p-info-note {
+  background: rgba(52, 211, 153, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: #d1fae5;
+  margin-bottom: 12px;
+  line-height: 1.45;
 }
 
 .form-group {

@@ -1,11 +1,12 @@
 /**
  * js/multiplayer.js
- * Dual-transport Real-Time Online Multiplayer Client:
- *  1) Production Mode (Node.js server/server.js): native WebSocket (/ws) with server-authoritative game engine.
- *  2) Local LAN / Zero-Install Mode (start-phone-server.ps1): HTTP JSON Room Relay (/api/room/*)
- *     where Room Host (Seat 0) runs the authoritative HKMJ.Game and pushes per-seat masked snapshots!
- *
- * Exposes one clean event API to HKMJ.UI regardless of transport!
+ * Tri-Transport Real-Time Online Multiplayer Client:
+ *  1) Global P2P Mode (DEFAULT — WebRTC via PeerJS):
+ *     ZERO server hosting, ZERO credit card, works across 4 players on different Wi-Fi / 4G / 5G networks
+ *     on Android APK, iOS IPA, and Web! Room Host runs the authoritative HKMJ.Game engine and sends
+ *     anti-cheat masked snapshots directly over encrypted WebRTC DataChannels.
+ *  2) Production WebSocket Mode (Node.js server/server.js): native /ws authoritative server.
+ *  3) Local LAN Mode (start-phone-server.ps1): HTTP JSON Room Relay (/api/room/*).
  */
 (function (global) {
   'use strict';
@@ -14,14 +15,30 @@
 
   const SERVER_STORAGE_KEY = 'hkmj_mp_server_v1';
   const PROFILE_STORAGE_KEY = 'hkmj_mp_profile_v1';
+  const PEER_PREFIX = 'hkmj16-';
+
+  const ICE_CONFIG = {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' }
+    ]
+  };
 
   class MultiplayerClient {
     constructor() {
       this.listeners = {};
-      this.mode = null; // 'ws' | 'http_relay' | null
+      this.mode = null; // 'p2p' | 'ws' | 'http_relay' | null
       this.ws = null;
       this.pollTimer = null;
       this.pollSeq = 0;
+
+      // WebRTC PeerJS state
+      this.peer = null;
+      this.p2pConns = new Map(); // host: clientId -> DataConnection
+      this.p2pHostConn = null;   // guest: DataConnection to host
+      this.pingTimer = null;
 
       this.baseHttpUrl = this.loadServerUrl();
       this.clientId = 'c_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -31,7 +48,7 @@
       this.roomState = null; // { code, status, hostClientId, seats: [4] }
       this.inMatch = false;
 
-      // Host-authoritative local game instance (ONLY used when transport is 'http_relay' and this.isHost)
+      // Host-authoritative game engine (used by P2P host & HTTP relay host)
       this.hostGame = null;
     }
 
@@ -68,9 +85,6 @@
       } catch (_) {}
       const configured = HKMJ.Config && HKMJ.Config.DEFAULT_ONLINE_SERVER_URL;
       if (configured) return configured.replace(/\/+$/, '');
-      if (global.location && /^https?:/.test(global.location.protocol) && global.location.hostname !== 'localhost') {
-        return global.location.origin;
-      }
       if (global.location && /^https?:/.test(global.location.protocol) && !global.Capacitor) {
         return global.location.origin;
       }
@@ -93,9 +107,6 @@
       return 'ws://' + u + '/ws';
     }
 
-    /**
-     * Probe server capabilities (/api/health) to pick WebSocket authoritative mode vs HTTP relay mode.
-     */
     async _detectServerMode(httpUrl) {
       const res = await fetch(`${httpUrl}/api/health`, { method: 'GET', cache: 'no-store' });
       if (!res.ok) throw new Error(`伺服器回應異常 (${res.status})`);
@@ -104,12 +115,18 @@
 
     /**
      * Create a new online room.
+     * transportPref: 'p2p' (global free cross-network default) | 'server' (custom/LAN server)
      */
-    async createRoom(serverUrl, profile, rules) {
+    async createRoom(transportPref, serverUrl, profile, rules) {
       this.disconnect();
-      this.saveServerUrl(serverUrl);
       this.saveProfile(profile);
 
+      if (transportPref === 'p2p') {
+        await this._createRoomP2P(profile, rules);
+        return;
+      }
+
+      this.saveServerUrl(serverUrl);
       const health = await this._detectServerMode(this.baseHttpUrl);
       if (health.transport === 'ws') {
         await this._connectWsAndSend({
@@ -127,14 +144,19 @@
     /**
      * Join an existing 6-digit room.
      */
-    async joinRoom(serverUrl, roomCode, profile) {
+    async joinRoom(transportPref, serverUrl, roomCode, profile) {
       this.disconnect();
-      this.saveServerUrl(serverUrl);
       this.saveProfile(profile);
 
       const code = String(roomCode || '').trim().toUpperCase();
-      if (!code) throw new Error('請輸入房號');
+      if (!code) throw new Error('請輸入 6 位房號');
 
+      if (transportPref === 'p2p') {
+        await this._joinRoomP2P(code, profile);
+        return;
+      }
+
+      this.saveServerUrl(serverUrl);
       const health = await this._detectServerMode(this.baseHttpUrl);
       if (health.transport === 'ws') {
         await this._connectWsAndSend({
@@ -149,7 +171,280 @@
       }
     }
 
-    // ==================== Transport A: Native WebSocket (Node.js Authoritative Server) ====================
+    // ==================== Transport 1: Global Free WebRTC P2P (PeerJS) ====================
+    _createRoomP2P(profile, rules) {
+      if (typeof global.Peer === 'undefined') {
+        return Promise.reject(new Error('P2P 連線模組未載入，請重新整理頁面'));
+      }
+
+      return new Promise((resolve, reject) => {
+        const tryOpen = attempt => {
+          const code = String(Math.floor(100000 + Math.random() * 900000));
+          const peerId = PEER_PREFIX + code;
+          const peer = new global.Peer(peerId, { config: ICE_CONFIG, debug: 0 });
+          let settled = false;
+
+          const timer = setTimeout(() => {
+            if (!settled) {
+              settled = true;
+              try { peer.destroy(); } catch (_) {}
+              reject(new Error('連接全球 P2P 信令逾時，請檢查網絡連線'));
+            }
+          }, 10000);
+
+          peer.on('open', () => {
+            if (settled) return;
+            clearTimeout(timer);
+            settled = true;
+
+            this.mode = 'p2p';
+            this.peer = peer;
+            this.roomCode = code;
+            this.mySeat = 0;
+            this.isHost = true;
+            this.roomState = {
+              code,
+              status: 'waiting',
+              hostClientId: this.clientId,
+              seats: [
+                { clientId: this.clientId, name: profile.name, avatar: profile.avatar, connected: true },
+                null, null, null
+              ]
+            };
+
+            peer.on('connection', conn => this._onP2PIncomingGuest(conn));
+            this._startP2PHeartbeat();
+            this.emit('room_update', { room: this.roomState, mySeat: 0, isHost: true });
+            resolve({ room: this.roomState, seat: 0 });
+          });
+
+          peer.on('error', err => {
+            if (!settled) {
+              clearTimeout(timer);
+              try { peer.destroy(); } catch (_) {}
+              if (err && err.type === 'unavailable-id' && attempt < 4) {
+                tryOpen(attempt + 1);
+                return;
+              }
+              settled = true;
+              reject(new Error('建立全球房間失敗：' + (err && err.message ? err.message : '網絡異常')));
+            }
+          });
+        };
+
+        tryOpen(0);
+      });
+    }
+
+    _onP2PIncomingGuest(conn) {
+      let guestClientId = null;
+      let guestSeat = -1;
+
+      conn.on('data', msg => {
+        if (!msg || !msg.type) return;
+        if (msg.type === 'ping') return;
+
+        if (msg.type === 'p2p_join') {
+          const cid = String(msg.clientId || ('g_' + Date.now()));
+          const name = String(msg.name || '雀友').slice(0, 12);
+          const avatar = msg.avatar || '😎';
+
+          // Check reconnect first
+          let seatIdx = this.roomState.seats.findIndex(s => s && s.clientId === cid);
+          if (seatIdx === -1) {
+            if (this.roomState.status !== 'waiting') {
+              conn.send({ type: 'error', message: '呢間房已經開咗局啦！' });
+              setTimeout(() => { try { conn.close(); } catch (_) {} }, 300);
+              return;
+            }
+            seatIdx = this.roomState.seats.findIndex(s => s === null);
+            if (seatIdx === -1) {
+              conn.send({ type: 'error', message: '房間已滿 4 人！' });
+              setTimeout(() => { try { conn.close(); } catch (_) {} }, 300);
+              return;
+            }
+            this.roomState.seats[seatIdx] = { clientId: cid, name, avatar, connected: true };
+          } else {
+            this.roomState.seats[seatIdx].connected = true;
+          }
+
+          guestClientId = cid;
+          guestSeat = seatIdx;
+          this.p2pConns.set(cid, conn);
+
+          conn.send({ type: 'room_joined', seat: seatIdx, room: this.roomState });
+          this._p2pBroadcast({ type: 'room_update', room: this.roomState });
+          this.emit('room_update', { room: this.roomState, mySeat: 0, isHost: true });
+
+          if (this.hostGame) {
+            conn.send({ type: 'game_snapshot', snapshot: this.hostGame.getMaskedSnapshot(seatIdx) });
+          }
+          return;
+        }
+
+        if (msg.type === 'guest_action' && this.hostGame && guestSeat >= 0) {
+          this._executeHostGameAction(guestSeat, msg.action, msg.data || {});
+          return;
+        }
+
+        if (msg.type === 'chat' && guestSeat >= 0) {
+          const seatObj = this.roomState.seats[guestSeat];
+          const chat = {
+            seat: guestSeat,
+            name: seatObj ? seatObj.name : '雀友',
+            text: String(msg.text || '').trim().slice(0, 60),
+            ts: Date.now()
+          };
+          this.emit('chat', chat);
+          this._p2pBroadcast({ type: 'chat', chat });
+        }
+      });
+
+      conn.on('close', () => {
+        if (!guestClientId || !this.roomState) return;
+        this.p2pConns.delete(guestClientId);
+        const sIdx = this.roomState.seats.findIndex(s => s && s.clientId === guestClientId);
+        if (sIdx !== -1) {
+          if (this.roomState.status === 'waiting') {
+            this.roomState.seats[sIdx] = null;
+            this._p2pBroadcast({ type: 'room_update', room: this.roomState });
+            this.emit('room_update', { room: this.roomState, mySeat: 0, isHost: true });
+          } else {
+            this.roomState.seats[sIdx].connected = false;
+            const note = `⚠️ ${this.roomState.seats[sIdx].name} 暫時斷線`;
+            this.emit('toast', note);
+            this._p2pBroadcast({ type: 'toast', message: note });
+          }
+        }
+      });
+    }
+
+    _joinRoomP2P(code, profile) {
+      if (typeof global.Peer === 'undefined') {
+        return Promise.reject(new Error('P2P 連線模組未載入，請重新整理頁面'));
+      }
+
+      return new Promise((resolve, reject) => {
+        const peer = new global.Peer(undefined, { config: ICE_CONFIG, debug: 0 });
+        let settled = false;
+
+        const timer = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            try { peer.destroy(); } catch (_) {}
+            reject(new Error(`連唔到房號 ${code}（請確認房主開咗房而且無揀錯模式）`));
+          }
+        }, 12000);
+
+        peer.on('open', () => {
+          const conn = peer.connect(PEER_PREFIX + code, { reliable: true });
+          this.peer = peer;
+          this.p2pHostConn = conn;
+          this.mode = 'p2p';
+
+          conn.on('open', () => {
+            conn.send({
+              type: 'p2p_join',
+              clientId: this.clientId,
+              name: profile.name,
+              avatar: profile.avatar
+            });
+            this._startP2PHeartbeat();
+          });
+
+          conn.on('data', msg => {
+            if (!msg || !msg.type || msg.type === 'ping') return;
+
+            if (!settled) {
+              if (msg.type === 'room_joined') {
+                clearTimeout(timer);
+                settled = true;
+                this.roomCode = msg.room.code;
+                this.mySeat = msg.seat;
+                this.isHost = false;
+                this.roomState = msg.room;
+                this.emit('room_update', { room: msg.room, mySeat: this.mySeat, isHost: false });
+                resolve(msg);
+                return;
+              }
+              if (msg.type === 'error') {
+                clearTimeout(timer);
+                settled = true;
+                try { peer.destroy(); } catch (_) {}
+                reject(new Error(msg.message || '加入房間失敗'));
+                return;
+              }
+            }
+
+            this._handleServerMessage(msg);
+          });
+
+          conn.on('close', () => {
+            if (this.p2pHostConn === conn && this.roomCode) {
+              this.emit('disconnected', '已中斷與房主嘅連線');
+            }
+          });
+
+          conn.on('error', err => {
+            if (!settled) {
+              clearTimeout(timer);
+              settled = true;
+              try { peer.destroy(); } catch (_) {}
+              reject(new Error('P2P 連線失敗：' + (err && err.message ? err.message : '未能連通')));
+            }
+          });
+        });
+
+        peer.on('error', err => {
+          if (!settled) {
+            clearTimeout(timer);
+            settled = true;
+            try { peer.destroy(); } catch (_) {}
+            if (err && err.type === 'peer-unavailable') {
+              reject(new Error(`搵唔到房號 ${code}，請確認房號是否正確`));
+            } else {
+              reject(new Error('無法連接全球聯機網絡：' + (err && err.message ? err.message : '')));
+            }
+          }
+        });
+      });
+    }
+
+    _p2pSend(clientId, obj) {
+      const conn = this.p2pConns.get(clientId);
+      if (conn && conn.open) {
+        try { conn.send(obj); } catch (_) {}
+      }
+    }
+
+    _p2pBroadcast(obj) {
+      for (const conn of this.p2pConns.values()) {
+        if (conn && conn.open) {
+          try { conn.send(obj); } catch (_) {}
+        }
+      }
+    }
+
+    _startP2PHeartbeat() {
+      this._stopP2PHeartbeat();
+      this.pingTimer = setInterval(() => {
+        if (this.mode !== 'p2p') return;
+        if (this.isHost) {
+          this._p2pBroadcast({ type: 'ping' });
+        } else if (this.p2pHostConn && this.p2pHostConn.open) {
+          try { this.p2pHostConn.send({ type: 'ping' }); } catch (_) {}
+        }
+      }, 12000);
+    }
+
+    _stopP2PHeartbeat() {
+      if (this.pingTimer) {
+        clearInterval(this.pingTimer);
+        this.pingTimer = null;
+      }
+    }
+
+    // ==================== Transport 2: Native WebSocket (Node.js Authoritative Server) ====================
     _connectWsAndSend(initialPayload) {
       return new Promise((resolve, reject) => {
         const wsUrl = this._toWsUrl(this.baseHttpUrl);
@@ -166,9 +461,7 @@
           }
         }, 6000);
 
-        ws.onopen = () => {
-          ws.send(JSON.stringify(initialPayload));
-        };
+        ws.onopen = () => ws.send(JSON.stringify(initialPayload));
 
         ws.onerror = () => {
           if (!settled) {
@@ -252,7 +545,7 @@
       }
     }
 
-    // ==================== Transport B: Local LAN HTTP Room Relay (PowerShell Zero-Install) ====================
+    // ==================== Transport 3: Local LAN HTTP Room Relay (PowerShell Zero-Install) ====================
     async _postJson(path, body) {
       const res = await fetch(`${this.baseHttpUrl}${path}`, {
         method: 'POST',
@@ -323,9 +616,7 @@
               }
             }
           }
-        } catch (_) {
-          // Transient poll hiccup — will retry next tick
-        }
+        } catch (_) {}
         if (this.roomCode && this.mode === 'http_relay') {
           this.pollTimer = setTimeout(pollOnce, 220);
         }
@@ -354,21 +645,30 @@
 
     _handleRelayEvent(msg) {
       if (!msg || !msg.type) return;
-
-      // Host receives guest player actions and feeds them into authoritative this.hostGame
       if (this.isHost && msg.type === 'guest_action' && this.hostGame) {
         this._executeHostGameAction(msg.seat, msg.action, msg.data);
         return;
       }
-
-      // Guest (or Host for broadcast chat/toast) handles standard server messages
       if (!this.isHost || msg.type === 'chat' || msg.type === 'room_update') {
         this._handleServerMessage(msg);
       }
     }
 
+    // ==================== Shared Host-Authoritative Engine (P2P & HTTP Relay) ====================
+    _sendToGuest(clientId, obj) {
+      if (this.mode === 'p2p') this._p2pSend(clientId, obj);
+      else if (this.mode === 'http_relay') this._relaySend(clientId, obj);
+    }
+
+    _broadcastToOthers(obj) {
+      if (this.mode === 'p2p') this._p2pBroadcast(obj);
+      else if (this.mode === 'http_relay') this._relaySend('others', obj);
+    }
+
     _initHostAuthoritativeGame(rules) {
       if (this.hostGame) this.hostGame.clearTimers();
+      if (this.roomState) this.roomState.status = 'playing';
+
       const g = new HKMJ.Game({ rules: rules || HKMJ.Rules.loadRules() });
       this.hostGame = g;
 
@@ -381,24 +681,18 @@
       const seatConfigs = [];
       for (let i = 0; i < 4; i++) {
         const s = this.roomState && this.roomState.seats[i];
-        if (s) {
-          seatConfigs.push({ isHuman: true, name: s.name, avatar: s.avatar });
-        } else {
-          seatConfigs.push({ isHuman: false, name: aiDefaults[i].name, avatar: aiDefaults[i].avatar });
-        }
+        if (s) seatConfigs.push({ isHuman: true, name: s.name, avatar: s.avatar });
+        else seatConfigs.push({ isHuman: false, name: aiDefaults[i].name, avatar: aiDefaults[i].avatar });
       }
       g.configureSeats(seatConfigs);
 
-      // Push masked snapshots to every human seat on every state change!
       g.on('state', () => {
-        // Update host UI directly
         this.emit('snapshot', g.getMaskedSnapshot(this.mySeat));
-        // Send each guest their own masked snapshot
         if (this.roomState) {
           for (let s = 0; s < 4; s++) {
             const seatInfo = this.roomState.seats[s];
             if (seatInfo && seatInfo.clientId !== this.clientId) {
-              this._relaySend(seatInfo.clientId, {
+              this._sendToGuest(seatInfo.clientId, {
                 type: 'game_snapshot',
                 snapshot: g.getMaskedSnapshot(s)
               });
@@ -409,27 +703,27 @@
 
       g.on('callout', c => {
         this.emit('callout', c);
-        this._relaySend('others', { type: 'callout', callout: c });
+        this._broadcastToOthers({ type: 'callout', callout: c });
       });
 
       g.on('discard', d => {
         this.emit('discard', d);
-        this._relaySend('others', { type: 'discard', discard: d });
+        this._broadcastToOthers({ type: 'discard', discard: d });
       });
 
       g.on('toast', msg => {
         this.emit('toast', msg);
-        this._relaySend('others', { type: 'toast', message: msg });
+        this._broadcastToOthers({ type: 'toast', message: msg });
       });
 
       g.on('round_over', data => {
         this.emit('round_over', data);
-        this._relaySend('others', { type: 'round_over', data });
+        this._broadcastToOthers({ type: 'round_over', data });
       });
 
       this.inMatch = true;
       this.emit('match_started', { mySeat: this.mySeat, room: this.roomState });
-      this._relaySend('others', { type: 'match_started' });
+      this._broadcastToOthers({ type: 'match_started' });
       g.startNewMatch();
     }
 
@@ -463,7 +757,7 @@
       if (!this.isHost) return;
       if (this.mode === 'ws' && this.ws) {
         this.ws.send(JSON.stringify({ type: 'start_match', rules }));
-      } else if (this.mode === 'http_relay') {
+      } else if (this.mode === 'p2p' || this.mode === 'http_relay') {
         this._initHostAuthoritativeGame(rules);
       }
     }
@@ -471,6 +765,12 @@
     sendAction(action, data) {
       if (this.mode === 'ws' && this.ws) {
         this.ws.send(JSON.stringify({ type: 'player_action', action, data: data || {} }));
+      } else if (this.mode === 'p2p') {
+        if (this.isHost && this.hostGame) {
+          this._executeHostGameAction(this.mySeat, action, data || {});
+        } else if (this.p2pHostConn && this.p2pHostConn.open) {
+          this.p2pHostConn.send({ type: 'guest_action', action, data: data || {} });
+        }
       } else if (this.mode === 'http_relay') {
         if (this.isHost && this.hostGame) {
           this._executeHostGameAction(this.mySeat, action, data || {});
@@ -500,6 +800,13 @@
       };
       if (this.mode === 'ws' && this.ws) {
         this.ws.send(JSON.stringify({ type: 'chat', text: clean }));
+      } else if (this.mode === 'p2p') {
+        if (this.isHost) {
+          this.emit('chat', chat);
+          this._p2pBroadcast({ type: 'chat', chat });
+        } else if (this.p2pHostConn && this.p2pHostConn.open) {
+          this.p2pHostConn.send({ type: 'chat', text: clean });
+        }
       } else if (this.mode === 'http_relay') {
         this.emit('chat', chat);
         this._relaySend('others', { type: 'chat', chat });
@@ -508,6 +815,7 @@
 
     disconnect() {
       this._stopPolling();
+      this._stopP2PHeartbeat();
       if (this.hostGame) {
         this.hostGame.clearTimers();
         this.hostGame = null;
@@ -515,6 +823,18 @@
       if (this.ws) {
         try { this.ws.close(); } catch (_) {}
         this.ws = null;
+      }
+      for (const conn of this.p2pConns.values()) {
+        try { conn.close(); } catch (_) {}
+      }
+      this.p2pConns.clear();
+      if (this.p2pHostConn) {
+        try { this.p2pHostConn.close(); } catch (_) {}
+        this.p2pHostConn = null;
+      }
+      if (this.peer) {
+        try { this.peer.destroy(); } catch (_) {}
+        this.peer = null;
       }
       this.mode = null;
       this.roomCode = null;

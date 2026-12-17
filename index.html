@@ -253,6 +253,14 @@
         <div class="modal-body" id="online-modal-body">
           <!-- Step 1: Create / Join Room -->
           <div id="online-step-entry">
+            <div class="mode-switch-bar">
+              <button type="button" class="mode-pill active" data-mp-mode="p2p">🌍 全球免費跨網 (免伺服器)</button>
+              <button type="button" class="mode-pill" data-mp-mode="server">🖥️ 本機 / 自訂伺服器</button>
+            </div>
+            <div class="p2p-info-note" id="mp-p2p-note">
+              ✨ 4 位朋友喺不同地方、5G 或唔同 Wi-Fi，開 6 位房號即可免費跨網對戰！
+            </div>
+
             <div class="form-group">
               <label class="form-label">你的雀聖暱稱</label>
               <input id="mp-nickname" class="form-input" type="text" maxlength="12" placeholder="輸入暱稱（例如：旺角雀神）">
@@ -261,9 +269,9 @@
               <label class="form-label">選擇頭像</label>
               <div class="avatar-picker" id="mp-avatar-picker"></div>
             </div>
-            <div class="form-group">
-              <label class="form-label">聯機伺服器網址 <span class="label-hint">(本機 / 區網 / 雲端伺服器)</span></label>
-              <input id="mp-server-url" class="form-input" type="url" placeholder="https://your-mahjong-server.onrender.com">
+            <div class="form-group hidden" id="mp-server-url-group">
+              <label class="form-label">聯機伺服器網址 <span class="label-hint">(本機區網或自建 WebSocket)</span></label>
+              <input id="mp-server-url" class="form-input" type="url" placeholder="http://localhost:8088">
             </div>
 
             <div class="online-divider"><span>開設新房 或 輸入房號加入</span></div>
@@ -417,6 +425,7 @@
   <script src="js/sound.js"></script>
   <script src="js/ai.js"></script>
   <script src="js/game.js"></script>
+  <script src="js/peerjs.min.js"></script>
   <script src="js/multiplayer.js"></script>
   <script src="js/ui.js"></script>
 </body>
